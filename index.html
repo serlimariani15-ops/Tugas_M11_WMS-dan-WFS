@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>WebGIS — OGC Services Explorer</title>
+
+  <!-- OpenLayers -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@9.2.4/ol.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/ol@9.2.4/dist/ol.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@300;400;600;700&display=swap');
+
+    :root {
+      --bg:        #0d1117;
+      --panel:     #161b22;
+      --border:    #30363d;
+      --accent:    #58a6ff;
+      --accent2:   #3fb950;
+      --wms-color: #f78166;
+      --wfs-color: #79c0ff;
+      --text:      #e6edf3;
+      --muted:     #8b949e;
+      --popup-bg:  #1c2128;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Sora', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── HEADER ── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+      flex-shrink: 0;
+    }
+    header h1 {
+      font-family: 'Space Mono', monospace;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: .05em;
+      color: var(--accent);
+    }
+    header span.sub {
+      font-size: .75rem;
+      color: var(--muted);
+      margin-left: 4px;
+    }
+
+    /* badge pills */
+    .badge {
+      font-family: 'Space Mono', monospace;
+      font-size: .68rem;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-weight: 700;
+      letter-spacing: .06em;
+    }
+    .badge-wms { background: rgba(247,129,102,.15); color: var(--wms-color); border: 1px solid var(--wms-color); }
+    .badge-wfs { background: rgba(121,192,255,.15); color: var(--wfs-color); border: 1px solid var(--wfs-color); }
+
+    /* ── MAIN LAYOUT ── */
+    .main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── SIDEBAR ── */
+    aside {
+      width: 280px;
+      min-width: 220px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      z-index: 5;
+    }
+
+    .sidebar-section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-section h2 {
+      font-size: .72rem;
+      font-family: 'Space Mono', monospace;
+      color: var(--muted);
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    /* Layer toggle rows */
+    .layer-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid rgba(48,54,61,.5);
+    }
+    .layer-row:last-child { border-bottom: none; }
+    .layer-row label {
+      flex: 1;
+      font-size: .82rem;
+      cursor: pointer;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    /* Toggle switch */
+    .toggle {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+    .toggle input { display: none; }
+    .toggle .slider {
+      position: absolute;
+      inset: 0;
+      background: #30363d;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: .2s;
+    }
+    .toggle .slider::before {
+      content: '';
+      position: absolute;
+      width: 14px; height: 14px;
+      left: 3px; top: 3px;
+      background: var(--muted);
+      border-radius: 50%;
+      transition: .2s;
+    }
+    .toggle input:checked + .slider { background: var(--accent); }
+    .toggle input:checked + .slider::before {
+      transform: translateX(16px);
+      background: white;
+    }
+
+    /* Opacity slider */
+    .opacity-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 0 8px;
+      font-size: .72rem;
+      color: var(--muted);
+    }
+    .opacity-row input[type=range] {
+      flex: 1;
+      accent-color: var(--accent);
+      height: 3px;
+    }
+
+    /* CQL Filter */
+    .filter-group { display: flex; flex-direction: column; gap: 8px; }
+    .filter-group label { font-size: .75rem; color: var(--muted); }
+    .filter-group select,
+    .filter-group input[type=text] {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: .8rem;
+      font-family: 'Space Mono', monospace;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .filter-group select:focus,
+    .filter-group input[type=text]:focus {
+      border-color: var(--accent);
+    }
+    .btn {
+      padding: 7px 14px;
+      background: var(--accent);
+      color: #000;
+      border: none;
+      border-radius: 6px;
+      font-family: 'Space Mono', monospace;
+      font-size: .75rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity .2s;
+      letter-spacing: .04em;
+    }
+    .btn:hover { opacity: .85; }
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Compare toggle */
+    .compare-area { display: flex; flex-direction: column; gap: 8px; }
+    .compare-info {
+      font-size: .74rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* Status bar */
+    .status-bar {
+      padding: 8px 16px;
+      font-family: 'Space Mono', monospace;
+      font-size: .68rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    /* ── MAP ── */
+    #map {
+      flex: 1;
+      position: relative;
+      background: #111;
+    }
+
+    /* ── POPUP ── */
+    .ol-popup {
+      position: absolute;
+      background: var(--popup-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0;
+      min-width: 220px;
+      max-width: 320px;
+      box-shadow: 0 8px 32px rgba(0,0,0,.6);
+      font-size: .82rem;
+      transform: translateX(-50%) translateY(calc(-100% - 14px));
+      pointer-events: auto;
+    }
+    .ol-popup::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -8px;
+      transform: translateX(-50%);
+      width: 0; height: 0;
+      border-left: 8px solid transparent;
+      border-right: 8px solid transparent;
+      border-top: 8px solid var(--border);
+    }
+    .popup-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px 8px;
+      border-bottom: 1px solid var(--border);
+      gap: 8px;
+    }
+    .popup-header h3 {
+      font-size: .78rem;
+      font-family: 'Space Mono', monospace;
+      color: var(--accent);
+      flex: 1;
+    }
+    .popup-close {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 1rem;
+      line-height: 1;
+      padding: 0 2px;
+    }
+    .popup-close:hover { color: var(--text); }
+    .popup-body {
+      padding: 10px 14px 14px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .popup-row {
+      display: flex;
+      gap: 8px;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(48,54,61,.4);
+      font-size: .75rem;
+    }
+    .popup-row:last-child { border-bottom: none; }
+    .popup-key {
+      font-family: 'Space Mono', monospace;
+      color: var(--muted);
+      min-width: 80px;
+      flex-shrink: 0;
+      font-size: .68rem;
+    }
+    .popup-val { color: var(--text); word-break: break-all; }
+
+    /* Loading overlay */
+    #loading {
+      position: absolute;
+      inset: 0;
+      background: rgba(13,17,23,.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .3s;
+    }
+    #loading.active { opacity: 1; }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Map crosshair info */
+    #coords {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      background: rgba(22,27,34,.85);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-family: 'Space Mono', monospace;
+      font-size: .68rem;
+      color: var(--muted);
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* OL controls styling */
+    .ol-zoom { top: 10px; left: 10px; }
+    .ol-zoom button {
+      background: var(--panel) !important;
+      color: var(--text) !important;
+      border: 1px solid var(--border) !important;
+      border-radius: 4px !important;
+    }
+    .ol-attribution {
+      background: rgba(22,27,34,.8) !important;
+      color: var(--muted) !important;
+      font-size: .6rem !important;
+    }
+    .ol-attribution a { color: var(--accent) !important; }
+
+    /* Compare mode split line */
+    #compare-handle {
+      position: absolute;
+      top: 0; bottom: 0;
+      left: 50%;
+      width: 3px;
+      background: var(--accent);
+      cursor: ew-resize;
+      z-index: 20;
+      display: none;
+    }
+    #compare-handle.active { display: block; }
+    #compare-handle::before {
+      content: '◀ ▶';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: var(--accent);
+      color: #000;
+      font-size: .65rem;
+      padding: 4px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    /* Notification toast */
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: .8rem;
+      color: var(--text);
+      z-index: 200;
+      transition: transform .3s ease;
+      pointer-events: none;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* Active mode indicator */
+    .mode-indicator {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      margin-left: auto;
+      font-size: .7rem;
+      font-family: 'Space Mono', monospace;
+    }
+    .mode-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--accent2);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity: 1; }
+      50% { opacity: .3; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>WebGIS <span class="sub">OGC Services</span></h1>
+  <span class="badge badge-wms">WMS</span>
+  <span class="badge badge-wfs">WFS</span>
+  <div class="mode-indicator">
+    <div class="mode-dot"></div>
+    <span id="mode-label" style="color:var(--muted)">Explore mode</span>
+  </div>
+</header>
+
+<div class="main">
+  <!-- SIDEBAR -->
+  <aside>
+
+    <!-- Layers -->
+    <div class="sidebar-section">
+      <h2>Layers</h2>
+
+      <!-- WMS Layer -->
+      <div class="layer-row">
+        <label>
+          <span class="badge badge-wms" style="font-size:.6rem">WMS</span>
+          OSM Terrestris
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="chk-wms" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="opacity-row">
+        <span>Opacity</span>
+        <input type="range" id="opacity-wms" min="0" max="100" value="85">
+        <span id="opacity-wms-val">85%</span>
+      </div>
+
+      <!-- WFS Layer -->
+      <div class="layer-row">
+        <label>
+          <span class="badge badge-wfs" style="font-size:.6rem">WFS</span>
+          Water Areas (Yogyakarta)
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="chk-wfs" checked>
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="opacity-row">
+        <span>Opacity</span>
+        <input type="range" id="opacity-wfs" min="0" max="100" value="90">
+        <span id="opacity-wfs-val">90%</span>
+      </div>
+    </div>
+
+    <!-- GetFeatureInfo (bonus) -->
+    <div class="sidebar-section">
+      <h2>WMS GetFeatureInfo</h2>
+      <label class="layer-row" style="padding:6px 0; border:none; cursor:pointer;">
+        <span style="font-size:.8rem; flex:1;">Aktifkan klik WMS</span>
+        <label class="toggle">
+          <input type="checkbox" id="chk-gfi">
+          <span class="slider"></span>
+        </label>
+      </label>
+      <p style="font-size:.72rem; color:var(--muted); margin-top:4px; line-height:1.5;">
+        Klik pada peta → query atribut titik klik via <code style="color:var(--accent)">GetFeatureInfo</code>
+      </p>
+    </div>
+
+    <!-- CQL Filter (bonus) -->
+    <div class="sidebar-section">
+      <h2>WFS CQL Filter</h2>
+      <div class="filter-group">
+        <label>Filter by type</label>
+        <select id="cql-select">
+          <option value="">— Semua —</option>
+          <option value="water">water</option>
+          <option value="riverbank">riverbank</option>
+          <option value="reservoir">reservoir</option>
+          <option value="pond">pond</option>
+          <option value="lake">lake</option>
+          <option value="basin">basin</option>
+        </select>
+        <label>Custom CQL</label>
+        <input type="text" id="cql-custom" placeholder='contoh: type=&#39;lake&#39;'>
+        <div style="display:flex;gap:6px;">
+          <button class="btn" style="flex:1" onclick="applyFilter()">Apply</button>
+          <button class="btn btn-ghost" onclick="clearFilter()">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compare WMS vs WFS (bonus) -->
+    <div class="sidebar-section">
+      <h2>Compare WMS vs WFS</h2>
+      <div class="compare-area">
+        <p class="compare-info">
+          Geser pembatas untuk bandingkan layer <span style="color:var(--wms-color)">WMS (kiri)</span> vs <span style="color:var(--wfs-color)">WFS (kanan)</span>
+        </p>
+        <label class="layer-row" style="padding:6px 0; border:none; cursor:pointer;">
+          <span style="font-size:.8rem; flex:1;">Mode Compare</span>
+          <label class="toggle">
+            <input type="checkbox" id="chk-compare">
+            <span class="slider"></span>
+          </label>
+        </label>
+      </div>
+    </div>
+
+    <!-- Info -->
+    <div class="sidebar-section" style="flex:1">
+      <h2>Sumber Data</h2>
+      <div style="font-size:.72rem; color:var(--muted); line-height:1.7;">
+        <p><span class="badge badge-wms">WMS</span> ows.terrestris.de</p>
+        <p style="margin-top:4px;">Layer: <code style="color:var(--accent)">OSM-WMS</code></p>
+        <p style="margin-top:8px;"><span class="badge badge-wfs">WFS</span> ahocevar.com</p>
+        <p style="margin-top:4px;">Layer: <code style="color:var(--accent)">osm:water_areas</code></p>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- MAP -->
+  <div id="map" style="position:relative;">
+    <div id="loading"><div class="spinner"></div></div>
+    <div id="coords">0.000000, 0.000000</div>
+    <div id="compare-handle"></div>
+    <!-- Popup container -->
+    <div id="popup" class="ol-popup" style="display:none;">
+      <div class="popup-header">
+        <h3 id="popup-title">Feature Info</h3>
+        <button class="popup-close" onclick="closePopup()">✕</button>
+      </div>
+      <div class="popup-body" id="popup-body"></div>
+    </div>
+  </div>
+</div>
+
+<div class="status-bar" id="status-bar">
+  Siap — Klik fitur WFS untuk melihat atribut | Aktifkan GetFeatureInfo untuk query WMS
+</div>
+<div id="toast"></div>
+
+<script>
+// ─────────────────────────────────────────────
+// CONFIG
+// ─────────────────────────────────────────────
+const WMS_URL = 'https://ows.terrestris.de/osm/service';
+const WFS_URL = 'https://ahocevar.com/geoserver/wfs';
+const WFS_TYPENAME = 'osm:water_areas';
+const CENTER_LON = 110.38;
+const CENTER_LAT = -7.80;
+const ZOOM = 11;
+
+// ─────────────────────────────────────────────
+// MAP INIT
+// ─────────────────────────────────────────────
+const projection = ol.proj.get('EPSG:3857');
+
+// ── Basemap (OSM fallback for context) ──
+const basemap = new ol.layer.Tile({
+  source: new ol.source.OSM(),
+  opacity: 0.25,
+  zIndex: 0,
+});
+
+// ── WMS Layer (Terrestris OSM-WMS) ──
+const wmsSource = new ol.source.TileWMS({
+  url: WMS_URL,
+  params: {
+    SERVICE: 'WMS',
+    VERSION: '1.1.1',
+    REQUEST: 'GetMap',
+    LAYERS: 'OSM-WMS',
+    STYLES: '',
+    FORMAT: 'image/png',
+    TRANSPARENT: true,
+    TILED: true,
+  },
+  serverType: 'geoserver',
+  crossOrigin: 'anonymous',
+});
+
+const wmsLayer = new ol.layer.Tile({
+  source: wmsSource,
+  opacity: 0.85,
+  zIndex: 1,
+});
+
+// ── WFS Layer (vector, GeoJSON) ──
+const wfsSource = new ol.source.Vector({
+  format: new ol.format.GeoJSON(),
+  strategy: ol.loadingstrategy.bbox,
+  loader: function(extent, resolution, projection, success, failure) {
+    showLoading(true);
+    const url = buildWFSUrl(extent);
+    fetch(url)
+      .then(r => r.json())
+      .then(data => {
+        const features = new ol.format.GeoJSON().readFeatures(data, {
+          dataProjection: 'EPSG:4326',
+          featureProjection: projection,
+        });
+        wfsSource.addFeatures(features);
+        success(features);
+        setStatus(`WFS: ${features.length} fitur dimuat`);
+        showLoading(false);
+      })
+      .catch(err => {
+        failure();
+        showLoading(false);
+        setStatus('WFS error: ' + err.message);
+        showToast('⚠ WFS gagal dimuat — coba refresh');
+      });
+  },
+});
+
+function buildWFSUrl(extent, cqlFilter) {
+  const bbox4326 = ol.proj.transformExtent(extent, 'EPSG:3857', 'EPSG:4326');
+  let url = `${WFS_URL}?service=WFS&version=2.0.0&request=GetFeature`
+    + `&typename=${WFS_TYPENAME}&outputFormat=application/json`
+    + `&srsname=EPSG:4326`
+    + `&bbox=${bbox4326.join(',')},EPSG:4326`;
+  if (currentCQL) url += `&CQL_FILTER=${encodeURIComponent(currentCQL)}`;
+  return url;
+}
+
+// WFS Style
+function wfsStyle(feature, resolution) {
+  const type = (feature.get('type') || '').toLowerCase();
+  let fillColor = 'rgba(121,192,255,0.35)';
+  let strokeColor = 'rgba(121,192,255,0.9)';
+  if (type === 'riverbank') { fillColor='rgba(58,174,250,0.3)'; strokeColor='rgba(58,174,250,0.9)'; }
+  if (type === 'reservoir') { fillColor='rgba(100,220,180,0.35)'; strokeColor='rgba(100,220,180,0.9)'; }
+  if (type === 'lake')      { fillColor='rgba(63,185,224,0.35)'; strokeColor='rgba(63,185,224,0.9)'; }
+  return new ol.style.Style({
+    fill: new ol.style.Fill({ color: fillColor }),
+    stroke: new ol.style.Stroke({ color: strokeColor, width: 1.5 }),
+  });
+}
+
+const wfsLayer = new ol.layer.Vector({
+  source: wfsSource,
+  style: wfsStyle,
+  opacity: 0.90,
+  zIndex: 2,
+});
+
+// ── Map ──
+const popupOverlay = new ol.Overlay({
+  element: document.getElementById('popup'),
+  positioning: 'bottom-center',
+  stopEvent: true,
+  autoPan: { animation: { duration: 200 } },
+});
+
+const map = new ol.Map({
+  target: 'map',
+  layers: [basemap, wmsLayer, wfsLayer],
+  overlays: [popupOverlay],
+  view: new ol.View({
+    center: ol.proj.fromLonLat([CENTER_LON, CENTER_LAT]),
+    zoom: ZOOM,
+  }),
+});
+
+// ─────────────────────────────────────────────
+// LAYER TOGGLES
+// ─────────────────────────────────────────────
+document.getElementById('chk-wms').addEventListener('change', e => {
+  wmsLayer.setVisible(e.target.checked);
+  setStatus(e.target.checked ? 'WMS layer aktif' : 'WMS layer disembunyikan');
+});
+document.getElementById('chk-wfs').addEventListener('change', e => {
+  wfsLayer.setVisible(e.target.checked);
+  setStatus(e.target.checked ? 'WFS layer aktif' : 'WFS layer disembunyikan');
+});
+
+// Opacity
+function bindOpacity(sliderId, valId, layer) {
+  const slider = document.getElementById(sliderId);
+  const val = document.getElementById(valId);
+  slider.addEventListener('input', () => {
+    const v = slider.value;
+    val.textContent = v + '%';
+    layer.setOpacity(v / 100);
+  });
+}
+bindOpacity('opacity-wms', 'opacity-wms-val', wmsLayer);
+bindOpacity('opacity-wfs', 'opacity-wfs-val', wfsLayer);
+
+// ─────────────────────────────────────────────
+// POPUP (WFS click)
+// ─────────────────────────────────────────────
+function showPopup(coord, title, props) {
+  const popup = document.getElementById('popup');
+  const body = document.getElementById('popup-body');
+  document.getElementById('popup-title').textContent = title;
+
+  const skip = ['geometry', 'the_geom'];
+  let html = '';
+  Object.entries(props).forEach(([k, v]) => {
+    if (skip.includes(k) || v === null || v === undefined || v === '') return;
+    html += `<div class="popup-row">
+      <span class="popup-key">${k}</span>
+      <span class="popup-val">${v}</span>
+    </div>`;
+  });
+  body.innerHTML = html || '<p style="color:var(--muted);font-size:.75rem;">Tidak ada atribut</p>';
+  popup.style.display = 'block';
+  popupOverlay.setPosition(coord);
+}
+
+function closePopup() {
+  document.getElementById('popup').style.display = 'none';
+  popupOverlay.setPosition(undefined);
+}
+
+// ─────────────────────────────────────────────
+// MAP CLICK HANDLER
+// ─────────────────────────────────────────────
+map.on('singleclick', function(evt) {
+  closePopup();
+
+  // Compare mode — ignore
+  if (compareMode) return;
+
+  // WFS feature click
+  if (wfsLayer.getVisible()) {
+    const features = map.getFeaturesAtPixel(evt.pixel, { layerFilter: l => l === wfsLayer });
+    if (features && features.length > 0) {
+      const feat = features[0];
+      const props = feat.getProperties();
+      const name = props.name || props.type || 'Water Feature';
+      showPopup(evt.coordinate, '💧 ' + name, props);
+      setStatus(`WFS: klik pada "${name}"`);
+      return;
+    }
+  }
+
+  // GetFeatureInfo (WMS)
+  if (document.getElementById('chk-gfi').checked && wmsLayer.getVisible()) {
+    doGetFeatureInfo(evt);
+  }
+});
+
+// Hover cursor
+map.on('pointermove', function(evt) {
+  const coords = ol.proj.toLonLat(evt.coordinate);
+  document.getElementById('coords').textContent =
+    coords[1].toFixed(6) + ', ' + coords[0].toFixed(6);
+
+  if (compareMode) {
+    map.getTargetElement().style.cursor = '';
+    return;
+  }
+  const hit = map.hasFeatureAtPixel(evt.pixel, { layerFilter: l => l === wfsLayer });
+  map.getTargetElement().style.cursor = hit ? 'pointer' : '';
+});
+
+// ─────────────────────────────────────────────
+// GetFeatureInfo (WMS bonus)
+// ─────────────────────────────────────────────
+function doGetFeatureInfo(evt) {
+  const viewResolution = map.getView().getResolution();
+  const url = wmsSource.getFeatureInfoUrl(
+    evt.coordinate,
+    viewResolution,
+    'EPSG:3857',
+    { INFO_FORMAT: 'application/json', QUERY_LAYERS: 'OSM-WMS', FEATURE_COUNT: 5 }
+  );
+  if (!url) return;
+  showLoading(true);
+  setStatus('GetFeatureInfo: querying WMS...');
+  fetch(url)
+    .then(r => r.json())
+    .then(data => {
+      showLoading(false);
+      if (data.features && data.features.length > 0) {
+        const feat = data.features[0];
+        showPopup(evt.coordinate, '🗺 WMS Feature', feat.properties || {});
+        setStatus('GetFeatureInfo: ' + data.features.length + ' fitur ditemukan');
+      } else {
+        showToast('GetFeatureInfo: tidak ada fitur di titik ini');
+        setStatus('GetFeatureInfo: tidak ada fitur');
+      }
+    })
+    .catch(() => {
+      showLoading(false);
+      // WMS may not support GFI in JSON, show coords
+      const coords = ol.proj.toLonLat(evt.coordinate);
+      showPopup(evt.coordinate, '🗺 WMS Click', {
+        latitude: coords[1].toFixed(6),
+        longitude: coords[0].toFixed(6),
+        note: 'Server tidak mendukung GFI JSON. Coba WFS click.'
+      });
+      setStatus('GetFeatureInfo: WMS tidak merespons GFI JSON');
+    });
+}
+
+// ─────────────────────────────────────────────
+// CQL FILTER (WFS bonus)
+// ─────────────────────────────────────────────
+let currentCQL = '';
+
+function applyFilter() {
+  const sel = document.getElementById('cql-select').value;
+  const custom = document.getElementById('cql-custom').value.trim();
+  currentCQL = custom || (sel ? `type='${sel}'` : '');
+  wfsSource.clear();
+  setStatus(currentCQL ? `Filter aktif: ${currentCQL}` : 'Filter dihapus — reload WFS');
+  if (currentCQL) showToast(`CQL aktif: ${currentCQL}`);
+  else showToast('Filter direset');
+}
+
+function clearFilter() {
+  currentCQL = '';
+  document.getElementById('cql-select').value = '';
+  document.getElementById('cql-custom').value = '';
+  wfsSource.clear();
+  setStatus('Filter dihapus');
+  showToast('Filter direset');
+}
+
+document.getElementById('cql-select').addEventListener('change', e => {
+  if (e.target.value) document.getElementById('cql-custom').value = '';
+});
+
+// ─────────────────────────────────────────────
+// COMPARE WMS vs WFS (bonus)
+// ─────────────────────────────────────────────
+let compareMode = false;
+let splitX = 0.5; // 0..1
+
+document.getElementById('chk-compare').addEventListener('change', e => {
+  compareMode = e.target.checked;
+  const handle = document.getElementById('compare-handle');
+  if (compareMode) {
+    handle.classList.add('active');
+    applyCompareSplit(splitX);
+    document.getElementById('mode-label').textContent = 'Compare mode';
+    showToast('Compare: geser garis tengah untuk membandingkan WMS vs WFS');
+    setStatus('Compare mode aktif — kiri: WMS | kanan: WFS');
+  } else {
+    handle.classList.remove('active');
+    wmsLayer.setExtent(undefined);
+    wfsLayer.setExtent(undefined);
+    document.getElementById('mode-label').textContent = 'Explore mode';
+    setStatus('Explore mode — klik fitur WFS untuk atribut');
+  }
+  map.render();
+});
+
+// Drag compare handle
+const handle = document.getElementById('compare-handle');
+let isDragging = false;
+handle.addEventListener('mousedown', () => { isDragging = true; });
+document.addEventListener('mousemove', e => {
+  if (!isDragging || !compareMode) return;
+  const rect = document.getElementById('map').getBoundingClientRect();
+  splitX = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+  handle.style.left = (splitX * 100) + '%';
+  applyCompareSplit(splitX);
+  map.render();
+});
+document.addEventListener('mouseup', () => { isDragging = false; });
+
+// Touch support
+handle.addEventListener('touchstart', e => { isDragging = true; e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => {
+  if (!isDragging || !compareMode) return;
+  const rect = document.getElementById('map').getBoundingClientRect();
+  const touch = e.touches[0];
+  splitX = Math.max(0.05, Math.min(0.95, (touch.clientX - rect.left) / rect.width));
+  handle.style.left = (splitX * 100) + '%';
+  applyCompareSplit(splitX);
+  map.render();
+});
+document.addEventListener('touchend', () => { isDragging = false; });
+
+function applyCompareSplit(ratio) {
+  // Use OL prerender/postrender to clip layers
+  handle.style.left = (ratio * 100) + '%';
+}
+
+// Layer clipping via precompose/postcompose
+wmsLayer.on('prerender', function(e) {
+  if (!compareMode) return;
+  const ctx = e.context;
+  const mapSize = map.getSize();
+  const split = mapSize[0] * splitX;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, split, mapSize[1]);
+  ctx.clip();
+});
+wmsLayer.on('postrender', function(e) {
+  if (!compareMode) return;
+  e.context.restore();
+});
+
+wfsLayer.on('prerender', function(e) {
+  if (!compareMode) return;
+  const ctx = e.context;
+  const mapSize = map.getSize();
+  const split = mapSize[0] * splitX;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(split, 0, mapSize[0] - split, mapSize[1]);
+  ctx.clip();
+});
+wfsLayer.on('postrender', function(e) {
+  if (!compareMode) return;
+  e.context.restore();
+});
+
+// Re-render on split change
+function applyCompareSplit(ratio) {
+  handle.style.left = (ratio * 100) + '%';
+  map.render();
+}
+
+// ─────────────────────────────────────────────
+// HELPERS
+// ─────────────────────────────────────────────
+function showLoading(on) {
+  document.getElementById('loading').classList.toggle('active', on);
+}
+
+function setStatus(msg) {
+  document.getElementById('status-bar').textContent = msg;
+}
+
+let toastTimer;
+function showToast(msg) {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+// WFS loading events
+wfsSource.on('featuresloadstart', () => showLoading(true));
+wfsSource.on('featuresloadend', () => showLoading(false));
+wfsSource.on('featuresloaderror', () => { showLoading(false); showToast('WFS load error'); });
+
+// Initial status
+setStatus('Peta dimuat — Zoom ke area Yogyakarta untuk melihat data WFS water areas');
+</script>
+
+</body>
+</html>
